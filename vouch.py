@@ -15,6 +15,7 @@ from config import (
 
 from database import (
     get_connection,
+    next_number,
 )
 
 
@@ -42,22 +43,24 @@ def get_ticket(ticket_id: int):
         dictionary=True
     )
 
-    try:
-        cursor.execute(
-            """
-            SELECT *
-            FROM tickets
-            WHERE id = %s
-            LIMIT 1
-            """,
-            (ticket_id,)
+    cursor.execute(
+        """
+        SELECT *
+        FROM tickets
+        WHERE id = %s
+        LIMIT 1
+        """,
+        (
+            ticket_id,
         )
+    )
 
-        return cursor.fetchone()
+    ticket = cursor.fetchone()
 
-    finally:
-        cursor.close()
-        connection.close()
+    cursor.close()
+    connection.close()
+
+    return ticket
 
 
 # =========================================================
@@ -70,24 +73,24 @@ def has_vouched(ticket_id: int):
 
     cursor = connection.cursor()
 
-    try:
-        cursor.execute(
-            """
-            SELECT id
-            FROM vouches
-            WHERE ticket_id = %s
-            LIMIT 1
-            """,
-            (ticket_id,)
+    cursor.execute(
+        """
+        SELECT id
+        FROM vouches
+        WHERE ticket_id = %s
+        LIMIT 1
+        """,
+        (
+            ticket_id,
         )
+    )
 
-        result = cursor.fetchone()
+    result = cursor.fetchone()
 
-        return result is not None
+    cursor.close()
+    connection.close()
 
-    finally:
-        cursor.close()
-        connection.close()
+    return result is not None
 
 
 # =========================================================
@@ -106,9 +109,18 @@ def save_vouch(
     cursor = connection.cursor()
 
     try:
+
+        # Nomor vouch berikutnya: +1
+        # (bukan berdasarkan ID ticket)
+        vouch_number = next_number(
+            cursor,
+            "vouch"
+        )
+
         cursor.execute(
             """
             INSERT INTO vouches (
+                vouch_number,
                 ticket_id,
                 customer_id,
                 rating,
@@ -120,10 +132,12 @@ def save_vouch(
                 %s,
                 %s,
                 %s,
+                %s,
                 %s
             )
             """,
             (
+                vouch_number,
                 ticket_id,
                 customer_id,
                 rating,
@@ -132,27 +146,30 @@ def save_vouch(
             )
         )
 
-        # ID auto-increment dari tabel vouches
-        vouch_id = cursor.lastrowid
-
         cursor.execute(
             """
             UPDATE tickets
             SET vouched = 1
             WHERE id = %s
             """,
-            (ticket_id,)
+            (
+                ticket_id,
+            )
         )
 
         connection.commit()
 
-        return vouch_id
+        return vouch_number
 
     except Exception:
+
+        # Counter ikut dibatalkan kalau ada yang gagal
         connection.rollback()
+
         raise
 
     finally:
+
         cursor.close()
         connection.close()
 
@@ -201,8 +218,13 @@ class VouchModal(Modal):
             max_length=1000,
         )
 
-        self.add_item(self.rating)
-        self.add_item(self.review)
+        self.add_item(
+            self.rating
+        )
+
+        self.add_item(
+            self.review
+        )
 
     async def on_submit(
         self,
@@ -214,6 +236,7 @@ class VouchModal(Modal):
         # =================================================
 
         try:
+
             rating = int(
                 self.rating.value.strip()
             )
@@ -295,7 +318,9 @@ class VouchModal(Modal):
 
         if (
             ticket["vouched"]
-            or has_vouched(self.ticket_id)
+            or has_vouched(
+                self.ticket_id
+            )
         ):
 
             await interaction.response.send_message(
@@ -312,7 +337,9 @@ class VouchModal(Modal):
         # REVIEW
         # =================================================
 
-        review = self.review.value.strip()
+        review = (
+            self.review.value.strip()
+        )
 
         if not review:
 
@@ -328,10 +355,12 @@ class VouchModal(Modal):
         )
 
         # =================================================
-        # SAVE DATABASE + GENERATE VOUCH NUMBER
+        # SAVE DATABASE
         # =================================================
 
         try:
+
+            # Nomor vouch urut +1: #001, #002, #003, ...
             vouch_number = save_vouch(
                 ticket_id=self.ticket_id,
                 customer_id=interaction.user.id,
@@ -360,7 +389,9 @@ class VouchModal(Modal):
         # RATING DISPLAY
         # =================================================
 
-        stars = "⭐" * rating
+        stars = (
+            "⭐" * rating
+        )
 
         # =================================================
         # HANDLED BY
@@ -429,7 +460,9 @@ class VouchModal(Modal):
 
         embed.add_field(
             name="Vouch No",
-            value=f"**#{vouch_number:03d}**",
+            value=(
+                f"**#{vouch_number:03d}**"
+            ),
             inline=True,
         )
 
@@ -439,7 +472,9 @@ class VouchModal(Modal):
 
         embed.add_field(
             name="Vouch By",
-            value=interaction.user.mention,
+            value=(
+                interaction.user.mention
+            ),
             inline=True,
         )
 
@@ -469,7 +504,9 @@ class VouchModal(Modal):
 
         embed.add_field(
             name="Vouch At",
-            value=f"<t:{timestamp}:F>",
+            value=(
+                f"<t:{timestamp}:F>"
+            ),
             inline=True,
         )
 
@@ -508,8 +545,12 @@ class VouchModal(Modal):
         # =================================================
 
         try:
+
             embed.set_thumbnail(
-                url=interaction.user.display_avatar.url
+                url=(
+                    interaction.user
+                    .display_avatar.url
+                )
             )
 
         except Exception:
@@ -549,6 +590,7 @@ class VouchModal(Modal):
         if not vouch_channel:
 
             try:
+
                 vouch_channel = (
                     await interaction.client.fetch_channel(
                         VOUCH_CHANNEL_ID
@@ -641,12 +683,18 @@ class VouchDMView(View):
             label="Submit Vouch",
             emoji="⭐",
             style=discord.ButtonStyle.primary,
-            custom_id=f"vouch_submit:{ticket_id}",
+            custom_id=(
+                f"vouch_submit:{ticket_id}"
+            ),
         )
 
-        button.callback = self.submit_vouch
+        button.callback = (
+            self.submit_vouch
+        )
 
-        self.add_item(button)
+        self.add_item(
+            button
+        )
 
     # =====================================================
     # SUBMIT VOUCH
@@ -693,7 +741,9 @@ class VouchDMView(View):
 
         if (
             ticket["vouched"]
-            or has_vouched(self.ticket_id)
+            or has_vouched(
+                self.ticket_id
+            )
         ):
 
             await interaction.response.send_message(
@@ -725,21 +775,21 @@ def get_pending_vouch_tickets():
         dictionary=True
     )
 
-    try:
-        cursor.execute(
-            """
-            SELECT id
-            FROM tickets
-            WHERE status = 'closed'
-            AND vouched = 0
-            """
-        )
+    cursor.execute(
+        """
+        SELECT id
+        FROM tickets
+        WHERE status = 'closed'
+        AND vouched = 0
+        """
+    )
 
-        return cursor.fetchall()
+    tickets = cursor.fetchall()
 
-    finally:
-        cursor.close()
-        connection.close()
+    cursor.close()
+    connection.close()
+
+    return tickets
 
 
 # =========================================================
