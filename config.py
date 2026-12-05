@@ -82,19 +82,3 @@ MAX_ACTIVE_TICKETS = 1
 # Rating minimum dan maksimum
 MIN_RATING = 1
 MAX_RATING = 5
-
-
-# ================= COUNTER START ================= #
-#
-# Angka awal untuk hitungan +1 (Vouch No dan status bot).
-#
-# Contoh VOUCH_COUNTER_START = 127:
-#   status bot langsung tampil 127 Vouches,
-#   vouch berikutnya menjadi #128, lalu #129, dst.
-#
-# Bot hanya MENAIKKAN counter ke angka ini kalau
-# counter masih lebih kecil. Aman dibiarkan terus
-# di sini, restart tidak akan mengulang / mereset.
-
-VOUCH_COUNTER_START = 127
-PAYMENT_COUNTER_START = 200
