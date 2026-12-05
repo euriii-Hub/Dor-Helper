@@ -4,6 +4,11 @@ from datetime import datetime
 import mysql.connector
 from dotenv import load_dotenv
 
+from config import (
+    VOUCH_COUNTER_START,
+    PAYMENT_COUNTER_START,
+)
+
 
 # =========================================================
 # ENV
@@ -254,6 +259,29 @@ def initialize_database():
         column="payment_number",
         counter="payment",
     )
+
+    # =====================================================
+    # ANGKA AWAL COUNTER (dari config.py)
+    # =====================================================
+    #
+    # Hanya menaikkan, tidak pernah menurunkan.
+    # =====================================================
+
+    for counter_name, start_value in (
+        ("vouch", VOUCH_COUNTER_START),
+        ("payment", PAYMENT_COUNTER_START),
+    ):
+
+        cursor.execute("""
+            UPDATE counters
+            SET value = GREATEST(value, %s)
+            WHERE name = %s
+        """, (
+            start_value,
+            counter_name,
+        ))
+
+    connection.commit()
 
     cursor.close()
     connection.close()
