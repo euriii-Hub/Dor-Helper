@@ -1,3 +1,5 @@
+import os
+
 import discord
 
 from discord.ext import commands
@@ -12,6 +14,7 @@ from config import (
     TICKET_PARENT_ID,
     GIF_BANNER_URL,
     QRIS_IMAGE_URL,
+    QRIS_OPTIONS,
     MAX_ACTIVE_TICKETS,
 )
 
@@ -700,6 +703,202 @@ class CreateTicketModal(
 
 
 # =========================================================
+# QRIS DROPDOWN
+# =========================================================
+
+BASE_DIR = os.path.dirname(
+    os.path.abspath(__file__)
+)
+
+
+def build_qris_embed(option=None):
+
+    """
+    Membuat embed Payment.
+
+    option = None  -> embed awal (belum pilih QRIS)
+    option = dict  -> embed dengan gambar QRIS staff
+    """
+
+    embed = discord.Embed(
+        title="💰 Payment",
+        color=discord.Color.green(),
+    )
+
+    files = []
+
+    # -----------------------------------------------------
+    # BELUM ADA DROPDOWN / BELUM PILIH
+    # -----------------------------------------------------
+
+    if option is None:
+
+        if QRIS_OPTIONS:
+
+            embed.description = (
+                "Pilih **QRIS staff** di dropdown "
+                "di bawah untuk menampilkan QRIS.\n\n"
+                "Setelah customer melakukan "
+                "pembayaran, staff dapat menekan "
+                "**Confirm Payment**."
+            )
+
+        else:
+
+            embed.description = (
+                "Silakan lakukan pembayaran "
+                "melalui QRIS di bawah.\n\n"
+                "Setelah customer melakukan "
+                "pembayaran, staff dapat menekan "
+                "**Confirm Payment**."
+            )
+
+            if QRIS_IMAGE_URL:
+
+                embed.set_image(
+                    url=QRIS_IMAGE_URL
+                )
+
+        embed.set_footer(
+            text=STORE_NAME
+        )
+
+        return embed, files
+
+    # -----------------------------------------------------
+    # QRIS STAFF DIPILIH
+    # -----------------------------------------------------
+
+    embed.description = (
+        f"Silakan lakukan pembayaran melalui "
+        f"**{option['label']}** di bawah.\n\n"
+        "Setelah customer melakukan "
+        "pembayaran, staff dapat menekan "
+        "**Confirm Payment**."
+    )
+
+    file_path = option.get("file")
+
+    if file_path:
+
+        file_path = os.path.join(
+            BASE_DIR,
+            file_path
+        )
+
+    if file_path and os.path.isfile(file_path):
+
+        filename = os.path.basename(
+            file_path
+        )
+
+        files.append(
+            discord.File(
+                file_path,
+                filename=filename,
+            )
+        )
+
+        embed.set_image(
+            url=f"attachment://{filename}"
+        )
+
+    elif option.get("url"):
+
+        embed.set_image(
+            url=option["url"]
+        )
+
+    embed.set_footer(
+        text=f"{STORE_NAME} • {option['label']}"
+    )
+
+    return embed, files
+
+
+class QrisSelect(
+    discord.ui.Select
+):
+
+    def __init__(
+        self,
+        ticket_id: int,
+    ):
+
+        options = []
+
+        for index, item in enumerate(
+            QRIS_OPTIONS
+        ):
+
+            options.append(
+                discord.SelectOption(
+                    label=item["label"],
+                    value=str(index),
+                    description=item.get(
+                        "description"
+                    ),
+                    emoji=item.get("emoji"),
+                )
+            )
+
+        super().__init__(
+            placeholder="Pilih QRIS staff...",
+            min_values=1,
+            max_values=1,
+            options=options,
+            custom_id=(
+                f"payment_qris:{ticket_id}"
+            ),
+        )
+
+    async def callback(
+        self,
+        interaction: discord.Interaction,
+    ):
+
+        if not isinstance(
+            interaction.user,
+            discord.Member
+        ) or not is_staff(
+            interaction.user
+        ):
+
+            await interaction.response.send_message(
+                (
+                    "❌ Hanya staff yang dapat "
+                    "memilih QRIS."
+                ),
+                ephemeral=True
+            )
+
+            return
+
+        chosen = self.values[0]
+
+        option = QRIS_OPTIONS[
+            int(chosen)
+        ]
+
+        embed, files = build_qris_embed(
+            option
+        )
+
+        # Tandai pilihan aktif di dropdown
+        for item in self.options:
+
+            item.default = (
+                item.value == chosen
+            )
+
+        await interaction.response.edit_message(
+            embed=embed,
+            attachments=files,
+            view=self.view,
+        )
+
+
+# =========================================================
 # PAYMENT CONFIRM VIEW
 # =========================================================
 
@@ -719,6 +918,15 @@ class PaymentConfirmView(
 
         self.ticket_id = ticket_id
         self.customer_id = customer_id
+
+        # Dropdown QRIS staff (baris paling atas)
+        if QRIS_OPTIONS:
+
+            self.add_item(
+                QrisSelect(
+                    ticket_id
+                )
+            )
 
         button = discord.ui.Button(
             label="Confirm Payment",
@@ -870,7 +1078,10 @@ class PaymentConfirmView(
 
             if isinstance(
                 child,
-                discord.ui.Button
+                (
+                    discord.ui.Button,
+                    discord.ui.Select,
+                )
             ):
 
                 child.disabled = True
@@ -887,6 +1098,7 @@ class PaymentConfirmView(
 
         await interaction.response.edit_message(
             embed=embed,
+            attachments=[],
             view=self,
         )
 
@@ -1142,27 +1354,7 @@ class TicketControlView(
 
             return
 
-        embed = discord.Embed(
-            title="💰 Payment",
-            description=(
-                "Silakan lakukan pembayaran "
-                "melalui QRIS di bawah.\n\n"
-                "Setelah customer melakukan "
-                "pembayaran, staff dapat menekan "
-                "**Confirm Payment**."
-            ),
-            color=discord.Color.green(),
-        )
-
-        if QRIS_IMAGE_URL:
-
-            embed.set_image(
-                url=QRIS_IMAGE_URL
-            )
-
-        embed.set_footer(
-            text=STORE_NAME
-        )
+        embed, _files = build_qris_embed()
 
         await interaction.response.send_message(
             embed=embed,
