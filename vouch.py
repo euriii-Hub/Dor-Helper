@@ -1,580 +1,130 @@
-import os
-from datetime import datetime
+import discord
 
-import mysql.connector
-from dotenv import load_dotenv
+from discord.ui import View, Modal, TextInput
 
-import config as _config
+from datetime import datetime, timezone
 
-# Angka awal counter. Kalau config.py kamu belum punya
-# VOUCH_COUNTER_START / PAYMENT_COUNTER_START, angka di
-# bawah ini yang dipakai (config.py tidak perlu diubah).
-VOUCH_COUNTER_START = getattr(
-    _config,
-    "VOUCH_COUNTER_START",
-    127,
+from config import (
+    STORE_NAME,
+    VOUCH_CHANNEL_ID,
+    MIN_RATING,
+    MAX_RATING,
+    GIF_BANNER_URL,
+    LOGO_URL,
 )
 
-PAYMENT_COUNTER_START = getattr(
-    _config,
-    "PAYMENT_COUNTER_START",
-    200,
+from database import (
+    get_connection,
+    next_number,
 )
 
 
 # =========================================================
-# ENV
+# TIME
 # =========================================================
 
-load_dotenv()
-
-
-# =========================================================
-# DATABASE CONFIG
-# =========================================================
-#
-# Railway MySQL otomatis menyediakan:
-# MYSQLHOST
-# MYSQLPORT
-# MYSQLUSER
-# MYSQLPASSWORD
-# MYSQLDATABASE
-#
-# Untuk local/XAMPP kita tetap kasih fallback DB_*.
-# =========================================================
-
-DB_CONFIG = {
-    "host": os.getenv(
-        "MYSQLHOST",
-        os.getenv("DB_HOST", "127.0.0.1")
-    ),
-
-    "port": int(
-        os.getenv(
-            "MYSQLPORT",
-            os.getenv("DB_PORT", "3306")
-        )
-    ),
-
-    "user": os.getenv(
-        "MYSQLUSER",
-        os.getenv("DB_USER", "root")
-    ),
-
-    "password": os.getenv(
-        "MYSQLPASSWORD",
-        os.getenv("DB_PASSWORD", "")
-    ),
-
-    "database": os.getenv(
-        "MYSQLDATABASE",
-        os.getenv("DB_NAME", "dor_store")
-    ),
-}
-
-
-# =========================================================
-# CONNECTION
-# =========================================================
-
-def get_connection():
-    return mysql.connector.connect(
-        **DB_CONFIG
+def now_utc():
+    return datetime.now(
+        timezone.utc
+    ).replace(
+        tzinfo=None
     )
 
 
 # =========================================================
-# INITIALIZE DATABASE
+# GET TICKET
 # =========================================================
 
-def initialize_database():
+def get_ticket(ticket_id: int):
 
     connection = get_connection()
-    cursor = connection.cursor()
 
-    # =====================================================
-    # TICKETS
-    # =====================================================
-
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS tickets (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            thread_id BIGINT NOT NULL UNIQUE,
-            customer_id BIGINT NOT NULL,
-            staff_id BIGINT NULL,
-            ticket_type VARCHAR(50) NOT NULL,
-            order_text TEXT NULL,
-            status VARCHAR(20) NOT NULL DEFAULT 'open',
-            created_at DATETIME NOT NULL,
-            claimed_at DATETIME NULL,
-            closed_at DATETIME NULL,
-            vouched TINYINT(1) NOT NULL DEFAULT 0,
-
-            INDEX idx_customer_status (
-                customer_id,
-                status
-            ),
-
-            INDEX idx_thread (
-                thread_id
-            )
-        )
-    """)
-
-    # =====================================================
-    # VOUCHES
-    # =====================================================
-
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS vouches (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            vouch_number INT NULL,
-            ticket_id INT NOT NULL,
-            customer_id BIGINT NOT NULL,
-            rating TINYINT NOT NULL,
-            review TEXT NOT NULL,
-            created_at DATETIME NOT NULL,
-
-            INDEX idx_vouch_ticket (
-                ticket_id
-            ),
-
-            INDEX idx_vouch_customer (
-                customer_id
-            )
-        )
-    """)
-
-    # =====================================================
-    # PAYMENTS
-    # =====================================================
-
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS payments (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            payment_number INT NULL,
-            ticket_id INT NOT NULL UNIQUE,
-            customer_id BIGINT NOT NULL,
-            staff_id BIGINT NOT NULL,
-            created_at DATETIME NOT NULL,
-
-            INDEX idx_payment_ticket (
-                ticket_id
-            ),
-
-            INDEX idx_payment_customer (
-                customer_id
-            ),
-
-            INDEX idx_payment_staff (
-                staff_id
-            ),
-
-            INDEX idx_payment_created (
-                created_at
-            )
-        )
-    """)
-
-    # =====================================================
-    # COUNTERS
-    # =====================================================
-
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS counters (
-            name VARCHAR(50) PRIMARY KEY,
-            value INT NOT NULL DEFAULT 0
-        )
-    """)
-
-    cursor.execute("""
-        INSERT IGNORE INTO counters (
-            name,
-            value
-        )
-        VALUES (
-            'vouch',
-            0
-        )
-    """)
-
-    cursor.execute("""
-        INSERT IGNORE INTO counters (
-            name,
-            value
-        )
-        VALUES (
-            'payment',
-            0
-        )
-    """)
-
-    # =====================================================
-    # PANELS
-    # =====================================================
-
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS panels (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            panel_type VARCHAR(50) NOT NULL UNIQUE,
-            channel_id BIGINT NOT NULL,
-            message_id BIGINT NOT NULL
-        )
-    """)
-
-    # =====================================================
-    # TICKET LOGS
-    # =====================================================
-
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS ticket_logs (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            ticket_id INT NOT NULL,
-            action VARCHAR(50) NOT NULL,
-            user_id BIGINT NULL,
-            created_at DATETIME NOT NULL,
-            details TEXT NULL,
-
-            INDEX idx_log_ticket (
-                ticket_id
-            ),
-
-            INDEX idx_log_action (
-                action
-            )
-        )
-    """)
-
-    connection.commit()
-
-    # =====================================================
-    # MIGRASI DATABASE LAMA
-    # =====================================================
-    #
-    # Database lama belum punya kolom nomor urut.
-    # Kolom ditambahkan, lalu data lama diberi nomor
-    # 1, 2, 3, ... sesuai urutan masuk.
-    # =====================================================
-
-    migrate_sequence(
-        connection,
-        cursor,
-        table="vouches",
-        column="vouch_number",
-        counter="vouch",
+    cursor = connection.cursor(
+        dictionary=True
     )
 
-    migrate_sequence(
-        connection,
-        cursor,
-        table="payments",
-        column="payment_number",
-        counter="payment",
+    cursor.execute(
+        """
+        SELECT *
+        FROM tickets
+        WHERE id = %s
+        LIMIT 1
+        """,
+        (
+            ticket_id,
+        )
     )
 
-    # =====================================================
-    # ANGKA AWAL COUNTER (dari config.py)
-    # =====================================================
-    #
-    # Hanya menaikkan, tidak pernah menurunkan.
-    # =====================================================
-
-    for counter_name, start_value in (
-        ("vouch", VOUCH_COUNTER_START),
-        ("payment", PAYMENT_COUNTER_START),
-    ):
-
-        cursor.execute("""
-            UPDATE counters
-            SET value = GREATEST(value, %s)
-            WHERE name = %s
-        """, (
-            start_value,
-            counter_name,
-        ))
-
-    connection.commit()
+    ticket = cursor.fetchone()
 
     cursor.close()
     connection.close()
 
-    print("✅ Database berhasil diinisialisasi.")
+    return ticket
 
 
 # =========================================================
-# MIGRATE SEQUENCE
+# CHECK ALREADY VOUCHED
 # =========================================================
 
-def migrate_sequence(
-    connection,
-    cursor,
-    table: str,
-    column: str,
-    counter: str,
-):
+def has_vouched(ticket_id: int):
 
-    # Tambah kolom kalau belum ada
-    cursor.execute("""
-        SELECT COUNT(*)
-        FROM information_schema.COLUMNS
-        WHERE TABLE_SCHEMA = DATABASE()
-        AND TABLE_NAME = %s
-        AND COLUMN_NAME = %s
-    """, (
-        table,
-        column,
-    ))
+    connection = get_connection()
 
-    if cursor.fetchone()[0] == 0:
-
-        cursor.execute(
-            f"ALTER TABLE {table} "
-            f"ADD COLUMN {column} INT NULL"
-        )
-
-    # Beri nomor untuk data lama yang belum punya nomor
-    cursor.execute(
-        f"SELECT COALESCE(MAX({column}), 0) "
-        f"FROM {table}"
-    )
-
-    last_number = cursor.fetchone()[0]
+    cursor = connection.cursor()
 
     cursor.execute(
-        f"SELECT id FROM {table} "
-        f"WHERE {column} IS NULL "
-        f"ORDER BY id ASC"
-    )
-
-    for (row_id,) in cursor.fetchall():
-
-        last_number += 1
-
-        cursor.execute(
-            f"UPDATE {table} "
-            f"SET {column} = %s "
-            f"WHERE id = %s",
-            (
-                last_number,
-                row_id,
-            )
-        )
-
-    # Counter tidak boleh lebih kecil dari nomor terakhir
-    cursor.execute("""
-        UPDATE counters
-        SET value = GREATEST(value, %s)
-        WHERE name = %s
-    """, (
-        last_number,
-        counter,
-    ))
-
-    connection.commit()
-
-
-# =========================================================
-# NEXT NUMBER (+1)
-# =========================================================
-#
-# Dipakai oleh vouch dan payment.
-#
-# Harus dipanggil di dalam transaksi yang sama dengan
-# INSERT-nya. Baris counter terkunci sampai commit,
-# jadi dua vouch / payment yang masuk bersamaan
-# tidak akan mendapat nomor yang sama.
-# =========================================================
-
-def next_number(cursor, name: str):
-
-    cursor.execute("""
-        UPDATE counters
-        SET value = value + 1
-        WHERE name = %s
-    """, (
-        name,
-    ))
-
-    cursor.execute("""
-        SELECT value
-        FROM counters
-        WHERE name = %s
+        """
+        SELECT id
+        FROM vouches
+        WHERE ticket_id = %s
         LIMIT 1
-    """, (
-        name,
-    ))
+        """,
+        (
+            ticket_id,
+        )
+    )
 
     result = cursor.fetchone()
 
-    if not result:
-        raise RuntimeError(
-            f"Counter '{name}' tidak ditemukan."
-        )
+    cursor.close()
+    connection.close()
 
-    return result[0]
+    return result is not None
 
 
 # =========================================================
-# NEXT VOUCH NUMBER
+# SAVE VOUCH
 # =========================================================
 
-def get_next_vouch_number():
+def save_vouch(
+    ticket_id: int,
+    customer_id: int,
+    rating: int,
+    review: str,
+):
 
     connection = get_connection()
+
     cursor = connection.cursor()
 
     try:
 
-        number = next_number(
+        # Nomor vouch berikutnya: +1
+        # (bukan berdasarkan ID ticket)
+        vouch_number = next_number(
             cursor,
             "vouch"
         )
 
-        connection.commit()
-
-        return number
-
-    finally:
-
-        cursor.close()
-        connection.close()
-
-
-# =========================================================
-# READ COUNTER
-# =========================================================
-
-def get_counter(name: str):
-
-    connection = get_connection()
-    cursor = connection.cursor()
-
-    try:
-
-        cursor.execute("""
-            SELECT value
-            FROM counters
-            WHERE name = %s
-            LIMIT 1
-        """, (
-            name,
-        ))
-
-        result = cursor.fetchone()
-
-        if not result:
-            return 0
-
-        return result[0]
-
-    finally:
-
-        cursor.close()
-        connection.close()
-
-
-# =========================================================
-# PAYMENT COUNT
-# =========================================================
-#
-# Jumlah payment mengikuti urutan +1,
-# bukan ID ticket.
-# =========================================================
-
-def get_payment_count():
-
-    return get_counter(
-        "payment"
-    )
-
-
-# =========================================================
-# VOUCH COUNT
-# =========================================================
-#
-# Jumlah vouch mengikuti urutan +1,
-# bukan ID ticket.
-# =========================================================
-
-def get_vouch_count():
-
-    return get_counter(
-        "vouch"
-    )
-
-
-# =========================================================
-# CHECK PAYMENT
-# =========================================================
-
-def has_payment(ticket_id: int):
-
-    connection = get_connection()
-    cursor = connection.cursor()
-
-    try:
-
-        cursor.execute("""
-            SELECT id
-            FROM payments
-            WHERE ticket_id = %s
-            LIMIT 1
-        """, (
-            ticket_id,
-        ))
-
-        return cursor.fetchone() is not None
-
-    finally:
-
-        cursor.close()
-        connection.close()
-
-
-# =========================================================
-# RECORD PAYMENT
-# =========================================================
-
-def record_payment(
-    ticket_id: int,
-    customer_id: int,
-    staff_id: int,
-    created_at=None,
-):
-
-    if created_at is None:
-        created_at = datetime.utcnow()
-
-    connection = get_connection()
-    cursor = connection.cursor()
-
-    try:
-
-        # Cegah payment dua kali
-        cursor.execute("""
-            SELECT id
-            FROM payments
-            WHERE ticket_id = %s
-            LIMIT 1
-        """, (
-            ticket_id,
-        ))
-
-        if cursor.fetchone():
-            return None
-
-        # Nomor payment berikutnya: +1
-        payment_number = next_number(
-            cursor,
-            "payment"
-        )
-
-        cursor.execute("""
-            INSERT INTO payments (
-                payment_number,
+        cursor.execute(
+            """
+            INSERT INTO vouches (
+                vouch_number,
                 ticket_id,
                 customer_id,
-                staff_id,
+                rating,
+                review,
                 created_at
             )
             VALUES (
@@ -582,23 +132,38 @@ def record_payment(
                 %s,
                 %s,
                 %s,
+                %s,
                 %s
             )
-        """, (
-            payment_number,
-            ticket_id,
-            customer_id,
-            staff_id,
-            created_at,
-        ))
+            """,
+            (
+                vouch_number,
+                ticket_id,
+                customer_id,
+                rating,
+                review,
+                now_utc(),
+            )
+        )
+
+        cursor.execute(
+            """
+            UPDATE tickets
+            SET vouched = 1
+            WHERE id = %s
+            """,
+            (
+                ticket_id,
+            )
+        )
 
         connection.commit()
 
-        return cursor.lastrowid
+        return vouch_number
 
     except Exception:
 
-        # Counter ikut dibatalkan kalau INSERT gagal
+        # Counter ikut dibatalkan kalau ada yang gagal
         connection.rollback()
 
         raise
@@ -610,53 +175,789 @@ def record_payment(
 
 
 # =========================================================
-# SAVE TICKET LOG
+# VOUCH MODAL
 # =========================================================
 
-def save_ticket_log(
-    ticket_id: int,
-    action: str,
-    user_id=None,
-    details=None,
-    created_at=None,
-):
+class VouchModal(Modal):
 
-    if created_at is None:
-        created_at = datetime.utcnow()
+    def __init__(
+        self,
+        ticket_id: int,
+    ):
+
+        super().__init__(
+            title="Submit Vouch"
+        )
+
+        self.ticket_id = ticket_id
+
+        # =================================================
+        # RATING
+        # =================================================
+
+        self.rating = TextInput(
+            label="Rating",
+            placeholder="Masukkan rating 1-5",
+            required=True,
+            min_length=1,
+            max_length=1,
+        )
+
+        # =================================================
+        # REVIEW
+        # =================================================
+
+        self.review = TextInput(
+            label="Review / Testimoni",
+            placeholder=(
+                "Ceritakan pengalaman kamu..."
+            ),
+            style=discord.TextStyle.paragraph,
+            required=True,
+            min_length=1,
+            max_length=1000,
+        )
+
+        self.add_item(
+            self.rating
+        )
+
+        self.add_item(
+            self.review
+        )
+
+    async def on_submit(
+        self,
+        interaction: discord.Interaction,
+    ):
+
+        # =================================================
+        # VALIDATE RATING
+        # =================================================
+
+        try:
+
+            rating = int(
+                self.rating.value.strip()
+            )
+
+        except ValueError:
+
+            await interaction.response.send_message(
+                "❌ Rating harus berupa angka dari 1 sampai 5.",
+                ephemeral=True
+            )
+
+            return
+
+        if not (
+            MIN_RATING
+            <= rating
+            <= MAX_RATING
+        ):
+
+            await interaction.response.send_message(
+                (
+                    f"❌ Rating harus antara "
+                    f"{MIN_RATING} dan {MAX_RATING}."
+                ),
+                ephemeral=True
+            )
+
+            return
+
+        # =================================================
+        # GET TICKET
+        # =================================================
+
+        ticket = get_ticket(
+            self.ticket_id
+        )
+
+        if not ticket:
+
+            await interaction.response.send_message(
+                "❌ Data ticket tidak ditemukan.",
+                ephemeral=True
+            )
+
+            return
+
+        # =================================================
+        # CUSTOMER CHECK
+        # =================================================
+
+        if (
+            interaction.user.id
+            != ticket["customer_id"]
+        ):
+
+            await interaction.response.send_message(
+                "❌ Kamu bukan pemilik ticket ini.",
+                ephemeral=True
+            )
+
+            return
+
+        # =================================================
+        # STATUS CHECK
+        # =================================================
+
+        if ticket["status"] != "closed":
+
+            await interaction.response.send_message(
+                "❌ Ticket ini belum ditutup.",
+                ephemeral=True
+            )
+
+            return
+
+        # =================================================
+        # ALREADY VOUCHED
+        # =================================================
+
+        if (
+            ticket["vouched"]
+            or has_vouched(
+                self.ticket_id
+            )
+        ):
+
+            await interaction.response.send_message(
+                (
+                    "❌ Kamu sudah memberikan "
+                    "vouch untuk ticket ini."
+                ),
+                ephemeral=True
+            )
+
+            return
+
+        # =================================================
+        # REVIEW
+        # =================================================
+
+        review = (
+            self.review.value.strip()
+        )
+
+        if not review:
+
+            await interaction.response.send_message(
+                "❌ Review tidak boleh kosong.",
+                ephemeral=True
+            )
+
+            return
+
+        await interaction.response.defer(
+            ephemeral=True
+        )
+
+        # =================================================
+        # SAVE DATABASE
+        # =================================================
+
+        try:
+
+            # Nomor vouch urut +1: #001, #002, #003, ...
+            vouch_number = save_vouch(
+                ticket_id=self.ticket_id,
+                customer_id=interaction.user.id,
+                rating=rating,
+                review=review,
+            )
+
+        except Exception as error:
+
+            print(
+                f"❌ Gagal menyimpan vouch: {error}"
+            )
+
+            await interaction.followup.send(
+                (
+                    "❌ Gagal menyimpan vouch "
+                    "ke database.\n\n"
+                    f"`{error}`"
+                ),
+                ephemeral=True
+            )
+
+            return
+
+        # =================================================
+        # RATING DISPLAY
+        # =================================================
+
+        stars = (
+            "⭐" * rating
+        )
+
+        # =================================================
+        # HANDLED BY
+        # =================================================
+
+        if ticket.get("staff_id"):
+
+            handled_by = (
+                f"<@{ticket['staff_id']}>"
+            )
+
+        else:
+
+            handled_by = "Tidak ada"
+
+        # =================================================
+        # ORDER
+        # =================================================
+
+        order_text = (
+            ticket.get("order_text")
+            or "Tidak dicatat"
+        )
+
+        order_text = order_text[:1024]
+
+        # =================================================
+        # TIMESTAMP
+        # =================================================
+
+        timestamp = int(
+            datetime.now(
+                timezone.utc
+            ).timestamp()
+        )
+
+        # =================================================
+        # CREATE VOUCH EMBED
+        # =================================================
+
+        embed = discord.Embed(
+            title=(
+                f"✨ A NEW "
+                f"{STORE_NAME.upper()} VOUCH!"
+            ),
+            color=discord.Color.gold(),
+            timestamp=datetime.now(
+                timezone.utc
+            ),
+        )
+
+        # =================================================
+        # LOGO
+        # =================================================
+
+        if LOGO_URL:
+
+            embed.set_author(
+                name=STORE_NAME,
+                icon_url=LOGO_URL,
+            )
+
+        # =================================================
+        # VOUCH NUMBER
+        # =================================================
+
+        embed.add_field(
+            name="Vouch No",
+            value=(
+                f"**#{vouch_number:03d}**"
+            ),
+            inline=True,
+        )
+
+        # =================================================
+        # VOUCH BY
+        # =================================================
+
+        embed.add_field(
+            name="Vouch By",
+            value=(
+                interaction.user.mention
+            ),
+            inline=True,
+        )
+
+        # =================================================
+        # ORDER
+        # =================================================
+
+        embed.add_field(
+            name="Order",
+            value=order_text,
+            inline=True,
+        )
+
+        # =================================================
+        # RATING
+        # =================================================
+
+        embed.add_field(
+            name="Rating",
+            value=stars,
+            inline=False,
+        )
+
+        # =================================================
+        # VOUCH AT
+        # =================================================
+
+        embed.add_field(
+            name="Vouch At",
+            value=(
+                f"<t:{timestamp}:F>"
+            ),
+            inline=True,
+        )
+
+        # =================================================
+        # HANDLED BY
+        # =================================================
+
+        embed.add_field(
+            name="Handled By",
+            value=handled_by,
+            inline=True,
+        )
+
+        # =================================================
+        # STATUS
+        # =================================================
+
+        embed.add_field(
+            name="Status",
+            value="✅ Selesai",
+            inline=True,
+        )
+
+        # =================================================
+        # REVIEW
+        # =================================================
+
+        embed.add_field(
+            name="Review",
+            value=review[:1024],
+            inline=False,
+        )
+
+        # =================================================
+        # CUSTOMER AVATAR
+        # =================================================
+
+        try:
+
+            embed.set_thumbnail(
+                url=(
+                    interaction.user
+                    .display_avatar.url
+                )
+            )
+
+        except Exception:
+            pass
+
+        # =================================================
+        # BANNER
+        # =================================================
+
+        if GIF_BANNER_URL:
+
+            embed.set_image(
+                url=GIF_BANNER_URL
+            )
+
+        # =================================================
+        # FOOTER
+        # =================================================
+
+        embed.set_footer(
+            text=(
+                f"{STORE_NAME} • "
+                f"Vouch #{vouch_number:03d}"
+            )
+        )
+
+        # =================================================
+        # GET VOUCH CHANNEL
+        # =================================================
+
+        vouch_channel = (
+            interaction.client.get_channel(
+                VOUCH_CHANNEL_ID
+            )
+        )
+
+        if not vouch_channel:
+
+            try:
+
+                vouch_channel = (
+                    await interaction.client.fetch_channel(
+                        VOUCH_CHANNEL_ID
+                    )
+                )
+
+            except Exception as error:
+
+                await interaction.followup.send(
+                    (
+                        "⚠️ Vouch berhasil disimpan "
+                        "ke database, tetapi channel "
+                        "vouch tidak ditemukan.\n\n"
+                        f"`{error}`"
+                    ),
+                    ephemeral=True
+                )
+
+                return
+
+        # =================================================
+        # SEND VOUCH
+        # =================================================
+
+        try:
+
+            await vouch_channel.send(
+                embed=embed
+            )
+
+        except discord.Forbidden:
+
+            await interaction.followup.send(
+                (
+                    "⚠️ Vouch berhasil disimpan, "
+                    "tetapi bot tidak memiliki "
+                    "permission untuk mengirim "
+                    "ke channel vouch."
+                ),
+                ephemeral=True
+            )
+
+            return
+
+        except discord.HTTPException as error:
+
+            await interaction.followup.send(
+                (
+                    "⚠️ Vouch berhasil disimpan, "
+                    "tetapi gagal mengirim embed.\n"
+                    f"`{error}`"
+                ),
+                ephemeral=True
+            )
+
+            return
+
+        # =================================================
+        # SUCCESS
+        # =================================================
+
+        await interaction.followup.send(
+            (
+                "✅ **Vouch berhasil dikirim!**\n\n"
+                "Terima kasih sudah mempercayai "
+                f"**{STORE_NAME}** ❤️"
+            ),
+            ephemeral=True
+        )
+
+
+# =========================================================
+# VOUCH VIEW
+# =========================================================
+
+class VouchDMView(View):
+
+    def __init__(
+        self,
+        ticket_id: int,
+    ):
+
+        super().__init__(
+            timeout=None
+        )
+
+        self.ticket_id = ticket_id
+
+        button = discord.ui.Button(
+            label="Submit Vouch",
+            emoji="⭐",
+            style=discord.ButtonStyle.primary,
+            custom_id=(
+                f"vouch_submit:{ticket_id}"
+            ),
+        )
+
+        button.callback = (
+            self.submit_vouch
+        )
+
+        self.add_item(
+            button
+        )
+
+    # =====================================================
+    # SUBMIT VOUCH
+    # =====================================================
+
+    async def submit_vouch(
+        self,
+        interaction: discord.Interaction,
+    ):
+
+        ticket = get_ticket(
+            self.ticket_id
+        )
+
+        if not ticket:
+
+            await interaction.response.send_message(
+                "❌ Data ticket tidak ditemukan.",
+                ephemeral=True
+            )
+
+            return
+
+        if (
+            interaction.user.id
+            != ticket["customer_id"]
+        ):
+
+            await interaction.response.send_message(
+                "❌ Vouch ini bukan milik kamu.",
+                ephemeral=True
+            )
+
+            return
+
+        if ticket["status"] != "closed":
+
+            await interaction.response.send_message(
+                "❌ Ticket ini belum ditutup.",
+                ephemeral=True
+            )
+
+            return
+
+        if (
+            ticket["vouched"]
+            or has_vouched(
+                self.ticket_id
+            )
+        ):
+
+            await interaction.response.send_message(
+                (
+                    "❌ Kamu sudah memberikan "
+                    "vouch untuk ticket ini."
+                ),
+                ephemeral=True
+            )
+
+            return
+
+        await interaction.response.send_modal(
+            VouchModal(
+                ticket_id=self.ticket_id
+            )
+        )
+
+
+# =========================================================
+# GET PENDING VOUCH TICKETS
+# =========================================================
+
+def get_pending_vouch_tickets():
 
     connection = get_connection()
-    cursor = connection.cursor()
+
+    cursor = connection.cursor(
+        dictionary=True
+    )
+
+    cursor.execute(
+        """
+        SELECT id
+        FROM tickets
+        WHERE status = 'closed'
+        AND vouched = 0
+        """
+    )
+
+    tickets = cursor.fetchall()
+
+    cursor.close()
+    connection.close()
+
+    return tickets
+
+
+# =========================================================
+# REGISTER PERSISTENT VOUCH VIEWS
+# =========================================================
+
+def register_vouch_views(
+    bot: discord.Client,
+):
 
     try:
 
-        cursor.execute("""
-            INSERT INTO ticket_logs (
-                ticket_id,
-                action,
-                user_id,
-                created_at,
-                details
+        pending_tickets = (
+            get_pending_vouch_tickets()
+        )
+
+    except Exception as error:
+
+        print(
+            "❌ Gagal mengambil pending vouch:"
+        )
+
+        print(error)
+
+        return
+
+    count = 0
+
+    for ticket in pending_tickets:
+
+        try:
+
+            bot.add_view(
+                VouchDMView(
+                    ticket_id=ticket["id"]
+                )
             )
-            VALUES (
-                %s,
-                %s,
-                %s,
-                %s,
-                %s
+
+            count += 1
+
+        except Exception as error:
+
+            print(
+                f"❌ Gagal register vouch "
+                f"ticket #{ticket['id']}: "
+                f"{error}"
             )
-        """, (
-            ticket_id,
-            action,
-            user_id,
-            created_at,
-            details,
-        ))
 
-        connection.commit()
+    print(
+        f"⭐ {count} pending vouch button(s) loaded."
+    )
 
-        return cursor.lastrowid
 
-    finally:
+# =========================================================
+# SEND VOUCH DM
+# =========================================================
 
-        cursor.close()
-        connection.close()
+async def send_vouch_dm(
+    user: discord.User,
+    ticket_id: int,
+):
+
+    ticket = get_ticket(
+        ticket_id
+    )
+
+    if not ticket:
+
+        print(
+            f"❌ Ticket #{ticket_id} tidak ditemukan."
+        )
+
+        return False
+
+    if (
+        ticket["vouched"]
+        or has_vouched(ticket_id)
+    ):
+
+        return False
+
+    # =====================================================
+    # DM EMBED
+    # =====================================================
+
+    embed = discord.Embed(
+        title=(
+            f"⭐ Terima kasih telah menggunakan "
+            f"{STORE_NAME}!"
+        ),
+        description=(
+            "Ticket kamu telah selesai. ❤️\n\n"
+            "Kami sangat menghargai kepercayaan "
+            "kamu kepada kami.\n\n"
+            "Bantu kami dengan memberikan "
+            "rating dan review mengenai pelayanan "
+            "yang kamu terima.\n\n"
+            "Klik tombol di bawah untuk "
+            "memberikan vouch kamu."
+        ),
+        color=discord.Color.gold(),
+    )
+
+    # =====================================================
+    # LOGO
+    # =====================================================
+
+    if LOGO_URL:
+
+        embed.set_author(
+            name=STORE_NAME,
+            icon_url=LOGO_URL,
+        )
+
+        embed.set_thumbnail(
+            url=LOGO_URL
+        )
+
+    # =====================================================
+    # BANNER
+    # =====================================================
+
+    if GIF_BANNER_URL:
+
+        embed.set_image(
+            url=GIF_BANNER_URL
+        )
+
+    # =====================================================
+    # FOOTER
+    # =====================================================
+
+    embed.set_footer(
+        text=(
+            f"{STORE_NAME} • "
+            f"Ticket #{ticket_id:03d}"
+        )
+    )
+
+    # =====================================================
+    # SEND DM
+    # =====================================================
+
+    try:
+
+        await user.send(
+            embed=embed,
+            view=VouchDMView(
+                ticket_id=ticket_id
+            )
+        )
+
+        return True
+
+    except discord.Forbidden:
+
+        print(
+            f"⚠️ Tidak dapat mengirim DM "
+            f"ke user {user.id}."
+        )
+
+        return False
+
+    except discord.HTTPException as error:
+
+        print(
+            f"⚠️ Gagal mengirim DM vouch "
+            f"ke {user.id}: {error}"
+        )
+
+        return False
