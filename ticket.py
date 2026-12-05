@@ -11,7 +11,7 @@ from config import (
     CHANNEL_PANEL_ID,
     TICKET_PARENT_ID,
     GIF_BANNER_URL,
-    QRIS_OPTIONS,
+    QRIS_IMAGE_URL,
     MAX_ACTIVE_TICKETS,
 )
 
@@ -700,114 +700,6 @@ class CreateTicketModal(
 
 
 # =========================================================
-# QRIS PAYMENT SELECT VIEW
-# =========================================================
-
-class QRISSelectView(View):
-
-    def __init__(self, ticket_id: int, customer_id: int):
-        super().__init__(timeout=180)
-
-        self.ticket_id = ticket_id
-        self.customer_id = customer_id
-
-        options = [
-            discord.SelectOption(
-                label=data["label"],
-                description=data["description"],
-                emoji=data["emoji"],
-                value=key,
-            )
-            for key, data in QRIS_OPTIONS.items()
-        ]
-
-        select = discord.ui.Select(
-            placeholder="Pilih QRIS tujuan pembayaran...",
-            min_values=1,
-            max_values=1,
-            options=options,
-            custom_id=f"payment_qris_select:{ticket_id}",
-        )
-        select.callback = self.select_qris
-        self.add_item(select)
-
-    async def select_qris(self, interaction: discord.Interaction):
-        if not isinstance(interaction.user, discord.Member):
-            await interaction.response.send_message(
-                "❌ Interaksi tidak valid.",
-                ephemeral=True,
-            )
-            return
-
-        if not is_staff(interaction.user):
-            await interaction.response.send_message(
-                "❌ Hanya staff yang dapat memilih QRIS.",
-                ephemeral=True,
-            )
-            return
-
-        if not isinstance(interaction.channel, discord.Thread):
-            await interaction.response.send_message(
-                "❌ Pilihan QRIS hanya dapat digunakan di ticket.",
-                ephemeral=True,
-            )
-            return
-
-        ticket = get_ticket_by_thread(interaction.channel.id)
-
-        if not ticket or ticket["id"] != self.ticket_id:
-            await interaction.response.send_message(
-                "❌ Data ticket tidak cocok.",
-                ephemeral=True,
-            )
-            return
-
-        if ticket["status"] != "open":
-            await interaction.response.send_message(
-                "❌ Ticket ini sudah ditutup.",
-                ephemeral=True,
-            )
-            return
-
-        if has_payment(self.ticket_id):
-            await interaction.response.send_message(
-                "❌ Payment sudah dikonfirmasi sebelumnya.",
-                ephemeral=True,
-            )
-            return
-
-        selected_key = interaction.data.get("values", [None])[0]
-        qris = QRIS_OPTIONS.get(selected_key)
-
-        if not qris:
-            await interaction.response.send_message(
-                "❌ Pilihan QRIS tidak valid.",
-                ephemeral=True,
-            )
-            return
-
-        embed = discord.Embed(
-            title=f"💳 {qris['label']}",
-            description=(
-                f"Silakan lakukan pembayaran melalui **{qris['label']}**.\n\n"
-                "Setelah pembayaran selesai, staff dapat menekan "
-                "**Confirm Payment**."
-            ),
-            color=discord.Color.green(),
-        )
-        embed.set_image(url=qris["url"])
-        embed.set_footer(text=STORE_NAME)
-
-        await interaction.response.edit_message(
-            embed=embed,
-            view=PaymentConfirmView(
-                ticket_id=self.ticket_id,
-                customer_id=self.customer_id,
-            ),
-        )
-
-
-# =========================================================
 # PAYMENT CONFIRM VIEW
 # =========================================================
 
@@ -1251,23 +1143,33 @@ class TicketControlView(
             return
 
         embed = discord.Embed(
-            title="💰 Dor's STORE Payment",
+            title="💰 Payment",
             description=(
-                "Silakan pilih QRIS tujuan pembayaran di bawah ini.\n\n"
-                "• 💳 QRIS Pikri\n"
-                "• 💳 QRIS Epen\n"
-                "• 💳 QRIS Pincen"
+                "Silakan lakukan pembayaran "
+                "melalui QRIS di bawah.\n\n"
+                "Setelah customer melakukan "
+                "pembayaran, staff dapat menekan "
+                "**Confirm Payment**."
             ),
             color=discord.Color.green(),
         )
-        embed.set_footer(text=STORE_NAME)
+
+        if QRIS_IMAGE_URL:
+
+            embed.set_image(
+                url=QRIS_IMAGE_URL
+            )
+
+        embed.set_footer(
+            text=STORE_NAME
+        )
 
         await interaction.response.send_message(
             embed=embed,
-            view=QRISSelectView(
+            view=PaymentConfirmView(
                 ticket_id=ticket["id"],
                 customer_id=ticket["customer_id"],
-            ),
+            )
         )
 
     # =====================================================
