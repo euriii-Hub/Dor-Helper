@@ -71,6 +71,75 @@ QRIS_IMAGE_URL = (
 )
 
 
+# Dropdown QRIS di menu Payment (satu QRIS per staff).
+#
+#   label       : nama di dropdown
+#   description : keterangan kecil di bawah nama
+#   emoji       : emoji di dropdown
+#   url         : link gambar QRIS
+#   file        : (opsional) nama file di folder "qris/".
+#                 Kalau file ada, bot pakai file itu
+#                 (tidak kena masalah link Discord kedaluwarsa).
+#                 Kalau tidak ada, bot pakai url.
+#
+# Kalau QRIS_OPTIONS dikosongkan [], menu Payment
+# kembali memakai QRIS_IMAGE_URL di atas.
+
+QRIS_OPTIONS = [
+    {
+        "label": "QRIS Pikri",
+        "description": "Bayar ke QRIS Pikri",
+        "emoji": "💳",
+        "file": "qris/pikri.jpg",
+        "url": (
+            "https://cdn.discordapp.com/"
+            "attachments/"
+            "1515821738263445585/"
+            "1578814499132285089/"
+            "IMG_2904.jpg"
+            "?ex=6b159115"
+            "&is=6b143f95"
+            "&hm=d5f4ce75f2c19b2eaf0857fb1c3688985e28d2ce6f6608d8bce9e96eab17e321"
+            "&"
+        ),
+    },
+    {
+        "label": "QRIS Pincen",
+        "description": "Bayar ke QRIS Pincen",
+        "emoji": "💳",
+        "file": "qris/pincen.png",
+        "url": (
+            "https://cdn.discordapp.com/"
+            "attachments/"
+            "1515821738263445585/"
+            "1578814401262260334/"
+            "image.png"
+            "?ex=6b1590fe"
+            "&is=6b143f7e"
+            "&hm=8ff0cead3b626439082c21fd5c7cd70d84659434735ca7f41ff15e0d59bc0673"
+            "&"
+        ),
+    },
+    {
+        "label": "QRIS Epen",
+        "description": "Bayar ke QRIS Epen",
+        "emoji": "💳",
+        "file": "qris/epen.jpg",
+        "url": (
+            "https://cdn.discordapp.com/"
+            "attachments/"
+            "1515821738263445585/"
+            "1578814457306419230/"
+            "51f6dd0d-9ba8-4e14-9da8-01878e3a9bba.jpg"
+            "?ex=6b15910b"
+            "&is=6b143f8b"
+            "&hm=542205d7599f4b18a536dc56de96e059c28d6daca1dd15585e89be408223ebad"
+            "&"
+        ),
+    },
+]
+
+
 # ================= TICKET SETTINGS ================= #
 
 # Maksimal ticket aktif per customer
