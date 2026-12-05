@@ -4,9 +4,21 @@ from datetime import datetime
 import mysql.connector
 from dotenv import load_dotenv
 
-from config import (
-    VOUCH_COUNTER_START,
-    PAYMENT_COUNTER_START,
+import config as _config
+
+# Angka awal counter. Kalau config.py kamu belum punya
+# VOUCH_COUNTER_START / PAYMENT_COUNTER_START, angka di
+# bawah ini yang dipakai (config.py tidak perlu diubah).
+VOUCH_COUNTER_START = getattr(
+    _config,
+    "VOUCH_COUNTER_START",
+    127,
+)
+
+PAYMENT_COUNTER_START = getattr(
+    _config,
+    "PAYMENT_COUNTER_START",
+    200,
 )
 
 
