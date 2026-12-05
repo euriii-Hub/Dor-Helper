@@ -62,50 +62,13 @@ GIF_BANNER_URL = (
 
 # ================= QRIS ================= #
 
-# Pilihan QRIS yang ditampilkan pada menu Payment.
-# Jika link CDN Discord kedaluwarsa, unggah ulang gambar QRIS
-# dan ganti URL di sini.
-
-QRIS_OPTIONS = {
-    "pikri": {
-        "label": "QRIS Pikri",
-        "description": "Bayar menggunakan QRIS Pikri",
-        "emoji": "💳",
-        "url": (
-            "https://media.discordapp.net/attachments/"
-            "1562777566299951154/1563522138210836561/"
-            "IMG_2904.jpg?ex=6ae334f6&is=6ae1e376"
-            "&hm=c248ceb6f7d74aec0e0eea0aeebb608a6"
-            "edf952c030f740f241d437889b7e9e5&="
-            "&format=webp&width=721&height=1024"
-        ),
-    },
-    "epen": {
-        "label": "QRIS Epen",
-        "description": "Bayar menggunakan QRIS Epen",
-        "emoji": "💳",
-        "url": (
-            "https://cdn.discordapp.com/attachments/"
-            "1562777566299951154/1564710435242909707/"
-            "IMG_1316.jpg?ex=6ae2ea66&is=6ae198e6"
-            "&hm=a52d0fe89cab1aa82e54157c97ca933a"
-            "57e5b46fdc1644593565e248d1cdd334&"
-        ),
-    },
-    "pincen": {
-        "label": "QRIS Pincen",
-        "description": "Bayar menggunakan QRIS Pincen",
-        "emoji": "💳",
-        "url": (
-            "https://cdn.discordapp.com/attachments/"
-            "1562777566299951154/1564775737695666247/"
-            "qr_ID1026626250470_28.10.26_1793130786_"
-            "1793130786890.jpg?ex=6ae32737&is=6ae1d5b7"
-            "&hm=3a7284cdf747bc7084a01f92ca9f150a"
-            "f15bfc0e1e6a111105c5c75af2e386ac&"
-        ),
-    },
-}
+QRIS_IMAGE_URL = (
+    "https://cdn.discordapp.com/"
+    "attachments/"
+    "1515821738263445585/"
+    "1516282658332741632/"
+    "IMG_2417.jpg"
+)
 
 
 # ================= TICKET SETTINGS ================= #
@@ -119,3 +82,19 @@ MAX_ACTIVE_TICKETS = 1
 # Rating minimum dan maksimum
 MIN_RATING = 1
 MAX_RATING = 5
+
+
+# ================= COUNTER START ================= #
+#
+# Angka awal untuk hitungan +1 (Vouch No dan status bot).
+#
+# Contoh VOUCH_COUNTER_START = 127:
+#   status bot langsung tampil 127 Vouches,
+#   vouch berikutnya menjadi #128, lalu #129, dst.
+#
+# Bot hanya MENAIKKAN counter ke angka ini kalau
+# counter masih lebih kecil. Aman dibiarkan terus
+# di sini, restart tidak akan mengulang / mereset.
+
+VOUCH_COUNTER_START = 127
+PAYMENT_COUNTER_START = 200
