@@ -137,6 +137,23 @@ QRIS_OPTIONS = [
             "&"
         ),
     },
+    {
+        "label": "QRIS Ken",
+        "description": "Bayar ke QRIS Ken",
+        "emoji": "💳",
+        "file": "qris/ken.jpg",
+        "url": (
+            "https://cdn.discordapp.com/"
+            "attachments/"
+            "1562777566299951154/"
+            "1580978739179950193/"
+            "IMG_9263.jpg"
+            "?ex=6b1e1970"
+            "&is=6b1cc7f0"
+            "&hm=3f125f9f587dbc2df1ddc8a8b5af9fe19356f34ef3d5678278c0560717f92cad"
+            "&"
+        ),
+    },
 ]
 
 
